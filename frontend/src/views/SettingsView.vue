@@ -5,6 +5,7 @@ import { useCurrentUser } from '../composables/useCurrentUser';
 import BaseButton from '../components/BaseButton.vue';
 import StateMessage from '../components/StateMessage.vue';
 import ProfileSettings from '../components/settings/ProfileSettings.vue';
+import ProfileAddressSettings from '../components/settings/ProfileAddressSettings.vue';
 import SignInSettings from '../components/settings/SignInSettings.vue';
 import OrganizationSettings from '../components/settings/OrganizationSettings.vue';
 import MembersSettings from '../components/settings/MembersSettings.vue';
@@ -47,6 +48,7 @@ onMounted(loadUser);
 
     <template v-else-if="user">
       <ProfileSettings :user="user" />
+      <ProfileAddressSettings :user="user" />
       <SignInSettings :user="user" />
 
       <StateMessage v-if="!user.organization" :message="organizationPrompt" />

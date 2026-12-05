@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it('detects drafts in every password field, including spaces', () => {
   const user: CurrentUser = {
-    id: 'user-1', email: 'a@example.com', display_name: 'Alex', avatar_url: null,
+    id: 'user-1', email: 'a@example.com', display_name: 'Alex', avatar_url: null, profile_slug: null,
     organization: null, role: null, permissions: [], memberships: [],
     sign_in_methods: ['password'],
   };

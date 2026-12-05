@@ -41,6 +41,8 @@ class AdminUserResponse(BaseModel):
     email: str
     display_name: str
     avatar_url: str | None = None
+    # Null until the user claims their permanent /@{profile_slug} address.
+    profile_slug: str | None = None
     organization: OrganizationSummary | None
     role: str | None
     permissions: list[str]
@@ -50,6 +52,10 @@ class AdminUserResponse(BaseModel):
 
 class ProfileUpdate(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=255)
+
+
+class ProfileSlugClaim(BaseModel):
+    profile_slug: str
 
 
 class PasswordChange(BaseModel):

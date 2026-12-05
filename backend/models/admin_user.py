@@ -27,6 +27,11 @@ class AdminUser(Base):
 
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Permanent public address, /@{profile_slug}. Null until claimed; once set
+    # it never changes or gets reused (accounts are deactivated, not deleted).
+    profile_slug: Mapped[str | None] = mapped_column(
+        String(100), unique=True, nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), default=datetime.utcnow

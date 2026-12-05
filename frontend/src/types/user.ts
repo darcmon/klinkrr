@@ -29,6 +29,8 @@ export interface CurrentUser {
   email: string;
   display_name: string;
   avatar_url: string | null;
+  // Null until the user claims their permanent /@{profile_slug} address.
+  profile_slug: string | null;
   organization: OrganizationSummary | null;
   role: Role | null;
   permissions: Permission[];

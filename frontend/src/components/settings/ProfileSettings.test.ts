@@ -12,7 +12,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it('detects invalid profile edits and accepts the refreshed saved name', async () => {
   const user: CurrentUser = {
-    id: 'user-1', email: 'a@example.com', display_name: 'Alex', avatar_url: null,
+    id: 'user-1', email: 'a@example.com', display_name: 'Alex', avatar_url: null, profile_slug: null,
     organization: null, role: null, permissions: [], memberships: [], sign_in_methods: [],
   };
   const wrapper = shallowMount(ProfileSettings, { props: { user } });

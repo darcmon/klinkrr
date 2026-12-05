@@ -218,6 +218,7 @@ async def test_me_returns_organization_role_and_permissions(monkeypatch):
         microsoft_sub=None,
         google_sub="google-sub",
         avatar_url="https://example.com/avatar.jpg",
+        profile_slug=None,
     )
     member = membership("approver", allow_self_approval=False)
     monkeypatch.setattr(auth, "load_memberships", AsyncMock(return_value=[member]))
@@ -249,6 +250,7 @@ async def test_me_works_without_a_membership(monkeypatch):
         microsoft_sub="ms-sub",
         avatar_url=None,
         google_sub=None,
+        profile_slug=None,
     )
     monkeypatch.setattr(auth, "load_memberships", AsyncMock(return_value=[]))
 
@@ -270,6 +272,7 @@ async def test_me_organization_selection(method, selection, monkeypatch):
     admin = SimpleNamespace(
         id=uuid4(), email="a@example.com", display_name="A",
         password_hash=None, microsoft_sub=None, google_sub="google-sub", avatar_url=None,
+        profile_slug=None,
     )
     members = [membership("owner"), membership("uploader")]
     loader = AsyncMock(return_value=members)
