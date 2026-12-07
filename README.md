@@ -77,6 +77,16 @@ Only people already added as members can sign in (**Settings → Members**). The
 
 ## Optional
 
+### Test accounts
+
+Without invitations, add local accounts with the dev-only seed script (it refuses to run in production):
+
+```bash
+python -m backend.scripts.seed_user someone@example.com --org acme --role uploader
+```
+
+The account's first verified Google or Microsoft sign-in with that email claims it. Leave out `--google-sub` and `--microsoft-sub` when testing that: an account that already has a provider id can't be claimed by email.
+
 ### Redirect links
 
 Submitting redirect links runs a URL safety check through Google Web Risk. Set `WEB_RISK_API_KEY` in `.env`; without it, link submissions are refused. File uploads work without it.
@@ -90,6 +100,13 @@ cd frontend && npm test     # frontend
 
 Tests that need a real database are skipped unless `PHASE1_TEST_DATABASE_URL` points at a disposable, migrated PostgreSQL database. They create and delete data, so never point it at a database you care about.
 
+## Updating an existing checkout
+
+After pulling, run `pip install -e '.[dev]'` and `alembic upgrade head`. Two things these don't do:
+
+- Remove packages dropped from `pyproject.toml`. Uninstall them yourself (`python -m pip uninstall bcrypt passlib` after passwords were removed).
+- Clean up `.env`. The backend refuses to start when `.env` has a key it no longer reads (`Extra inputs are not permitted`), so delete removed settings such as `ADMIN_PASSWORD`.
+
 ## Local data
 
 Treat everything in the local database and MinIO as disposable. `docker compose down -v` deletes both.
@@ -97,3 +114,6 @@ Treat everything in the local database and MinIO as disposable. `docker compose 
 ## Deploying
 
 `render.yaml` is a Render Blueprint for the API, admin app, database and a daily audit-log cleanup job. Set `ENVIRONMENT=production` in any deployment: the API then refuses to start with unsafe settings such as a placeholder `SECRET_KEY` or non-https origins, and lists what to fix.
+
+- `preDeployCommand` runs `alembic upgrade head` while the previous version is still serving. A migration that drops a column breaks the running version until the new one starts, so drop columns one deploy after the code stops using them.
+- Removing a `sync: false` key from `render.yaml` doesn't delete the value already set on Render. Delete it in the dashboard too.
