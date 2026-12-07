@@ -51,6 +51,10 @@ async function submitPasswordLogin() {
     <p v-if="error === 'unauthorized'" class="login-error" role="alert">
       Your account isn't authorized. Contact your administrator.
     </p>
+    <p v-else-if="error === 'link_required'" class="login-error" role="alert">
+      An account with this email already exists. Sign in with the provider you
+      used before.
+    </p>
     <p v-else-if="error === 'provider'" class="login-error" role="alert">
       Sign-in failed. Please try again.
     </p>

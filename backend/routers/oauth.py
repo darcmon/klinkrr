@@ -12,6 +12,7 @@ from backend.config import get_settings
 from backend.db.session import get_db
 from backend.dependencies import create_user_token
 from backend.models.admin_user import AdminUser
+from backend.services.audit_service import audit_service
 import logging
 
 logger = logging.getLogger(__name__)
@@ -43,15 +44,49 @@ oauth.register(
 # The sub column for each provider
 SUB_FIELD = {"microsoft": "microsoft_sub", "google": "google_sub"}
 
+# Microsoft's fixed consumer tenant (personal accounts never emit `xms_edov`),
+# paired with Microsoft-owned mailbox domains so third-party aliases on MSA
+# accounts cannot auto-link by email.
+MICROSOFT_MSA_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad"
+MICROSOFT_CONSUMER_DOMAINS = frozenset({"outlook.com", "hotmail.com", "live.com", "msn.com"})
+
+
+class LinkRequired(Exception):
+    """The email belongs to an account this sign-in isn't allowed to attach to."""
+
+
+def provider_verified_email(provider: str, info: dict) -> bool:
+    """Whether the provider vouches that this person owns `info["email"]`.
+
+    Microsoft lets organizations put any address on their users, so its email
+    claim alone proves nothing. Work/school accounts must carry `xms_edov`
+    (an optional claim enabled in the app registration's token configuration).
+    Personal Microsoft accounts (MSA tenant) never emit `xms_edov`, so we
+    accept them only when the mailbox domain is Microsoft-controlled.
+    """
+    if provider == "google":
+        return info.get("email_verified") is True
+    if info.get("xms_edov") in (True, "1", "true"):
+        return True
+    domain = (info.get("email") or "").strip().lower().rpartition("@")[2]
+    return (
+        info.get("tid") == MICROSOFT_MSA_TENANT_ID
+        and domain in MICROSOFT_CONSUMER_DOMAINS
+    )
+
 
 async def _find_or_onboard(
-    provider: str, sub: str, email: str, name: str, db: AsyncSession
+    provider: str, sub: str, email: str, email_verified: bool, db: AsyncSession
 ) -> AdminUser | None:
     """
     Shared identity resolution, per-provider onboarding policy.
 
     1. Match by provider sub (returning user) — authoritative
-    2. Match by email (first SSO login for a known user) — bind the sub
+    2. Match by email — only with a provider-verified email, and only into an
+       account that has never signed in with any provider (the bootstrap owner,
+       people added by email). Anything else raises LinkRequired rather than
+       attaching. ponytail: a second provider on a used account isn't
+       supported; add Settings linking if people need it.
     3. Unknown user — policy decides:
          microsoft: reject (whitelist; org-managed staff are pre-registered)
          google:    reject FOR NOW (flip to auto-create when multi-tenancy lands)
@@ -69,7 +104,7 @@ async def _find_or_onboard(
     if user:
         return user
 
-    # 2. Known email, first SSO login — bind the immutable sub
+    # 2. Known email — attach only when ownership of the address is proven
     result = await db.execute(
         select(AdminUser).where(
             AdminUser.email == email,
@@ -78,8 +113,21 @@ async def _find_or_onboard(
     )
     user = result.scalar_one_or_none()
     if user:
+        never_used = user.microsoft_sub is None and user.google_sub is None
+        if not (email_verified and never_used):
+            raise LinkRequired
+
         setattr(user, sub_field, sub)
         await db.flush()
+        await audit_service.log(
+            db,
+            action="sign_in_method_linked",
+            entity_type="admin_user",
+            entity_id=user.id,
+            actor=user.email,
+            actor_id=user.id,
+            details={"provider": provider},
+        )
         return user
 
     # 3. Unknown user — the ONLY place the providers differ
@@ -104,13 +152,16 @@ async def _handle_callback(provider: str, request: Request, db: AsyncSession):
     if not info or not info.get("email") or not info.get("sub"):
         return RedirectResponse(f"{settings.frontend_url}/login?error=provider")
 
-    user = await _find_or_onboard(
-        provider=provider,
-        sub=info["sub"],
-        email=info["email"].lower(),
-        name=info.get("name", info["email"]),
-        db=db,
-    )
+    try:
+        user = await _find_or_onboard(
+            provider=provider,
+            sub=info["sub"],
+            email=info["email"].lower(),
+            email_verified=provider_verified_email(provider, info),
+            db=db,
+        )
+    except LinkRequired:
+        return RedirectResponse(f"{settings.frontend_url}/login?error=link_required")
 
     if not user:
         return RedirectResponse(f"{settings.frontend_url}/login?error=unauthorized")
