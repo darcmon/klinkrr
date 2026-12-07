@@ -62,10 +62,9 @@ services:
       - key: WEB_RISK_API_KEY
         sync: false
 
-      # First boot only: creates the first owner. Delete both afterwards.
+      # First boot only: creates the first owner, claimed by their first
+      # Google or Microsoft sign-in. Safe to delete afterwards.
       - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSWORD
         sync: false
 
   # Admin app (static Vue build, served from Render's CDN).

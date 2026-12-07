@@ -1,42 +1,8 @@
 <script setup lang="ts">
 import { API_URL } from '../api/client';
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { loginWithPassword } from '../api/auth';
-import { useAuth } from '../composables/useAuth';
-
 import AuthLayout from '../components/AuthLayout.vue';
-import BaseButton from '../components/BaseButton.vue';
-import BaseField from '../components/BaseField.vue';
 
-const router = useRouter();
-const { setToken } = useAuth();
-
-const showPasswordForm = ref(false);
-const email = ref('');
-const password = ref('');
-const submitting = ref(false);
-const loginError = ref('');
 const error = new URLSearchParams(window.location.search).get('error');
-
-async function submitPasswordLogin() {
-  if (submitting.value) return;
-
-  submitting.value = true;
-  loginError.value = '';
-
-  try {
-    const data = await loginWithPassword(email.value, password.value);
-    setToken(data.access_token);
-    password.value = '';
-    await router.replace('/dashboard');
-  } catch (e) {
-    loginError.value =
-      e instanceof Error ? e.message : 'Sign-in failed. Please try again.';
-  } finally {
-    submitting.value = false;
-  }
-}
 </script>
 
 <template>
@@ -67,59 +33,6 @@ async function submitPasswordLogin() {
         Sign in with Google
       </a>
     </div>
-    <BaseButton
-      variant="secondary"
-      :aria-expanded="showPasswordForm"
-      aria-controls="password-login"
-      :disabled="submitting"
-      @click="showPasswordForm = !showPasswordForm"
-    >
-      {{ showPasswordForm ? 'Hide email sign-in' : 'Use email and password' }}
-    </BaseButton>
-
-    <form
-      v-show="showPasswordForm"
-      id="password-login"
-      class="password-form"
-      :aria-busy="submitting"
-      @submit.prevent="submitPasswordLogin"
-    >
-      <BaseField id="login-email" label="Email" v-slot="{ id }">
-        <input
-          :id="id"
-          v-model="email"
-          name="email"
-          type="email"
-          autocomplete="username"
-          autocapitalize="none"
-          :spellcheck="false"
-          class="form-control"
-          required
-          :disabled="submitting"
-        />
-      </BaseField>
-
-      <BaseField id="login-password" label="Password" v-slot="{ id }">
-        <input
-          :id="id"
-          v-model="password"
-          name="password"
-          type="password"
-          autocomplete="current-password"
-          class="form-control"
-          required
-          :disabled="submitting"
-        />
-      </BaseField>
-
-      <p v-if="loginError" class="login-error" role="alert">
-        {{ loginError }}
-      </p>
-
-      <BaseButton type="submit" :disabled="submitting">
-        {{ submitting ? 'Signing in…' : 'Sign in' }}
-      </BaseButton>
-    </form>
   </AuthLayout>
 </template>
 
@@ -150,14 +63,6 @@ header p {
 
 .sso-link:hover {
   background-color: var(--color-surface-muted);
-}
-
-.password-form {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
 }
 
 .login-error {

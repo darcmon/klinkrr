@@ -214,7 +214,6 @@ async def test_me_returns_organization_role_and_permissions(monkeypatch):
         id=uuid4(),
         email="a@example.com",
         display_name="A",
-        password_hash="hash",
         microsoft_sub=None,
         google_sub="google-sub",
         avatar_url="https://example.com/avatar.jpg",
@@ -237,7 +236,7 @@ async def test_me_returns_organization_role_and_permissions(monkeypatch):
     }
     assert body["permissions"] == permissions_for("approver")
     assert body["memberships"] == [{"organization": body["organization"], "role": "approver"}]
-    assert body["sign_in_methods"] == ["password", "google"]
+    assert body["sign_in_methods"] == ["google"]
 
 
 @pytest.mark.asyncio
@@ -246,7 +245,6 @@ async def test_me_works_without_a_membership(monkeypatch):
         id=uuid4(),
         email="a@example.com",
         display_name="A",
-        password_hash=None,
         microsoft_sub="ms-sub",
         avatar_url=None,
         google_sub=None,
@@ -271,7 +269,7 @@ async def test_me_works_without_a_membership(monkeypatch):
 async def test_me_organization_selection(method, selection, monkeypatch):
     admin = SimpleNamespace(
         id=uuid4(), email="a@example.com", display_name="A",
-        password_hash=None, microsoft_sub=None, google_sub="google-sub", avatar_url=None,
+        microsoft_sub=None, google_sub="google-sub", avatar_url=None,
         profile_slug=None,
     )
     members = [membership("owner"), membership("uploader")]

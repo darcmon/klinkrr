@@ -20,14 +20,13 @@ Once you've done the one-time setup below, `make up` starts the database/storage
 cp .env.example .env
 ```
 
-Set the first admin's login in `.env`:
+Set the first owner's email in `.env`:
 
 ```dotenv
 ADMIN_EMAIL=you@example.com
-ADMIN_PASSWORD=choose-a-password
 ```
 
-These are only used to create the first owner when the database has no users. The other defaults work for local development.
+This is only used to create the first owner when the database has no users. Use an email you can sign in with at Google or Microsoft, and set up sign-in below. The other defaults work for local development.
 
 ### 2. Database and file storage
 
@@ -49,7 +48,7 @@ alembic upgrade head
 uvicorn backend.main:app --reload --port 8000
 ```
 
-On first start this creates the owner from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Check with http://localhost:8000/health.
+On first start this creates the owner from `ADMIN_EMAIL`. Check with http://localhost:8000/health.
 
 ### 4. Frontend
 
@@ -61,13 +60,11 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and sign in with the admin email and password.
+Open http://localhost:5173 and sign in with Google or Microsoft using `ADMIN_EMAIL`. That first sign-in claims the owner account.
 
-## Optional
+## Sign-in setup (required)
 
-### Microsoft and Google sign-in
-
-Register an OAuth app with each provider using these redirect URLs:
+klinkrr has no passwords. Register an OAuth app with at least one provider using these redirect URLs:
 
 ```text
 http://localhost:8000/admin/auth/microsoft/callback
@@ -76,7 +73,9 @@ http://localhost:8000/admin/auth/google/callback
 
 Then set `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` and restart the backend.
 
-Only people already added as members can sign in (**Settings → Members**). The first time they use Microsoft or Google with that email, it links to their account.
+Only people already added as members can sign in (**Settings → Members**). Their first sign-in claims the account when the provider has verified the email: Google always does; Microsoft work or school accounts need the `xms_edov` optional claim turned on in the app registration's token configuration, and personal accounts must use an outlook.com, hotmail.com, live.com or msn.com address.
+
+## Optional
 
 ### Redirect links
 

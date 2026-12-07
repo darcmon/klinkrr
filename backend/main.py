@@ -6,7 +6,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.db.session import engine, async_session_factory
-from backend.dependencies import hash_password
 from backend.routers.auth import router as auth_router
 from backend.routers.oauth import router as oauth_router
 from backend.routers.approval import router as approval_router
@@ -40,23 +39,17 @@ async def lifespan(app: FastAPI):
 
         result = await db.execute(select(AdminUser).limit(1))
         has_users = result.scalar_one_or_none() is not None
-        can_seed = bool(settings.admin_email and settings.admin_password)
+        can_seed = bool(settings.admin_email)
 
-        if has_users and settings.is_production and settings.admin_password:
+        if not has_users and not can_seed:
             logger.warning(
-                "ADMIN_PASSWORD is still set. It's only used to create the first "
-                "admin; remove it from the environment."
-            )
-        elif not has_users and not can_seed:
-            logger.warning(
-                "No users exist. Set ADMIN_EMAIL and ADMIN_PASSWORD for the first "
-                "boot to create an owner."
+                "No users exist. Set ADMIN_EMAIL to create an owner, then sign in "
+                "with Google or Microsoft using that email."
             )
 
         if not has_users and can_seed:
             admin = AdminUser(
                 email=settings.admin_email.strip().lower(),
-                password_hash=hash_password(settings.admin_password),
                 display_name="Admin",
             )
             db.add(admin)

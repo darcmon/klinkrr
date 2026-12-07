@@ -4,16 +4,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class LoginRequest(BaseModel):
-    email: str
-    password: str
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-
-
 class OrganizationSummary(BaseModel):
     id: uuid.UUID
     name: str
@@ -47,7 +37,7 @@ class AdminUserResponse(BaseModel):
     role: str | None
     permissions: list[str]
     memberships: list[MembershipSummary] = Field(default_factory=list)
-    sign_in_methods: list[Literal["password", "microsoft", "google"]]
+    sign_in_methods: list[Literal["microsoft", "google"]]
 
 
 class ProfileUpdate(BaseModel):
@@ -56,8 +46,3 @@ class ProfileUpdate(BaseModel):
 
 class ProfileSlugClaim(BaseModel):
     profile_slug: str
-
-
-class PasswordChange(BaseModel):
-    current_password: str
-    new_password: str = Field(..., min_length=12, max_length=128)

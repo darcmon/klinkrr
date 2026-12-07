@@ -20,7 +20,7 @@ export interface MembershipSummary {
   role: Role;
 }
 
-export type SignInMethod = 'password' | 'microsoft' | 'google';
+export type SignInMethod = 'microsoft' | 'google';
 
 // GET /admin/me.
 // `organization` and `role` are null when no organization is selected.

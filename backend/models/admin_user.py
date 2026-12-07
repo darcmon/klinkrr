@@ -16,8 +16,8 @@ class AdminUser(Base):
     )
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
 
-    # Any of these three can authenticate this user; at least one is set
-    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Either provider can authenticate this user. Both are null until the
+    # first verified sign-in claims the account by email.
     microsoft_sub: Mapped[str | None] = mapped_column(
         String(255), unique=True, nullable=True
     )

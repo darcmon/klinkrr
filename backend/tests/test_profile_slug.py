@@ -16,7 +16,7 @@ from backend.routers import auth
 def admin_with(profile_slug):
     return SimpleNamespace(
         id=uuid4(), email="a@example.com", display_name="A", avatar_url=None,
-        password_hash=None, microsoft_sub=None, google_sub="google-sub",
+        microsoft_sub=None, google_sub="google-sub",
         profile_slug=profile_slug,
     )
 

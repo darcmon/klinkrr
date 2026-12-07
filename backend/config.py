@@ -65,7 +65,6 @@ class Settings(BaseSettings):
 
     # admin seed
     admin_email: str = ""
-    admin_password: str = ""
 
     # OAuth
     microsoft_client_id: str = ""
