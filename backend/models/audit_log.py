@@ -19,7 +19,8 @@ class AuditLog(Base):
 
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
 
-    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # NULL when the event has no entity, such as a failed sign-in by an unknown person.
+    entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     # `actor` is the email at the time of the event and is never rewritten.
     actor: Mapped[str | None] = mapped_column(String(255), nullable=True)

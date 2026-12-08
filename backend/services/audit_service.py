@@ -16,7 +16,7 @@ class AuditService:
         db: AsyncSession,
         action: str,
         entity_type: str,
-        entity_id: UUID,
+        entity_id: UUID | None,
         actor: str | None = None,
         actor_id: UUID | None = None,
         organization_id: UUID | None = None,

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from backend.services.profile_picture import get_profile_picture
 
 from authlib.integrations.starlette_client import OAuth
+from authlib.common.errors import AuthlibBaseError
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -140,17 +141,52 @@ async def _find_or_onboard(
     return None
 
 
+# Why a sign-in was refused → the `?error=` the login page explains.
+LOGIN_ERRORS = {
+    "missing_claims": "provider",
+    "provider_error": "provider",
+    "link_required": "link_required",
+    "unauthorized": "unauthorized",
+}
+
+
+async def _sign_in_failed(
+    db, request, provider, reason, email=None, code=None
+) -> RedirectResponse:
+    """Audit a refused sign-in and send the person back to the login page."""
+    # The attempted email is unverified, so it goes in details, not `actor`.
+    details = {"provider": provider, "reason": reason, "email": email}
+    if code:
+        details["code"] = code  # the provider's error, e.g. access_denied
+    await audit_service.log(
+        db,
+        action="sign_in_failed",
+        entity_type="admin_user",
+        entity_id=None,
+        request=request,
+        details=details,
+    )
+    return RedirectResponse(f"{settings.frontend_url}/login?error={LOGIN_ERRORS[reason]}")
+
+
 async def _handle_callback(provider: str, request: Request, db: AsyncSession):
     client = oauth.create_client(provider)
-    token = await client.authorize_access_token(
-        request,
-        claims_options={"iss": {"essential": False}},
-    )
+    try:
+        token = await client.authorize_access_token(
+            request,
+            claims_options={"iss": {"essential": False}},
+        )
+    except AuthlibBaseError as error:
+        # Cancelled at the provider, mismatched state, or a rejected token.
+        return await _sign_in_failed(
+            db, request, provider, "provider_error", code=error.error
+        )
     info = token.get("userinfo")
     # Don't log `info`: it holds the user's name, email and provider ids.
 
     if not info or not info.get("email") or not info.get("sub"):
-        return RedirectResponse(f"{settings.frontend_url}/login?error=provider")
+        email = (info or {}).get("email")
+        return await _sign_in_failed(db, request, provider, "missing_claims", email)
 
     try:
         user = await _find_or_onboard(
@@ -161,14 +197,28 @@ async def _handle_callback(provider: str, request: Request, db: AsyncSession):
             db=db,
         )
     except LinkRequired:
-        return RedirectResponse(f"{settings.frontend_url}/login?error=link_required")
+        return await _sign_in_failed(
+            db, request, provider, "link_required", info["email"].lower()
+        )
 
     if not user:
-        return RedirectResponse(f"{settings.frontend_url}/login?error=unauthorized")
+        return await _sign_in_failed(
+            db, request, provider, "unauthorized", info["email"].lower()
+        )
 
     user.avatar_url = await get_profile_picture(provider, info, token)
     user.last_login_at = datetime.now(timezone.utc)
     await db.flush()
+    await audit_service.log(
+        db,
+        action="sign_in",
+        entity_type="admin_user",
+        entity_id=user.id,
+        actor=user.email,
+        actor_id=user.id,
+        request=request,
+        details={"provider": provider},
+    )
 
     jwt_token = create_user_token(user)
     return RedirectResponse(f"{settings.frontend_url}/auth/callback?token={jwt_token}")
