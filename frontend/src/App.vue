@@ -14,7 +14,7 @@ const { organizationPrompt } = useCurrentUser();
 
 <template>
   <AppLayout
-    v-if="!route.meta.public"
+    v-if="!route.meta.public && !route.meta.bare"
     :key="`${selectedOrganizationId ?? 'unselected'}:${organizationAccessLost}`"
   >
     <template #header>
