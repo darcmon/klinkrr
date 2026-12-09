@@ -8,7 +8,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.dependencies import get_current_admin, get_current_membership, get_db
+from backend.dependencies import (
+    get_current_admin, get_db, get_owner_context, organization_context,
+)
 from backend.routers import approval
 from backend.services.approval_service import review_rights
 
@@ -48,11 +50,11 @@ async def get_pending_list(monkeypatch, *, role, allow_self_approval=True, query
     app.dependency_overrides[get_current_admin] = lambda: SimpleNamespace(
         id=ME, email="me@example.com"
     )
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role=role,
         organization_id=ORGANIZATION_ID,
-        organization=SimpleNamespace(allow_self_approval=allow_self_approval),
-    )
+        organization=SimpleNamespace(allow_self_approval=allow_self_approval, slug="acme"),
+    ))
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -83,7 +85,8 @@ async def test_pending_list_includes_link_fields(monkeypatch):
     # Locations come from the same query; no per-row lookup.
     db.get.assert_not_called()
     get_pending.assert_awaited_once_with(
-        db, ORGANIZATION_ID, uploaded_by_id=None, exclude_uploaded_by_id=None
+        db, organization_id=ORGANIZATION_ID, owner_user_id=None,
+        uploaded_by_id=None, exclude_uploaded_by_id=None,
     )
 
 
@@ -107,7 +110,8 @@ async def test_filters_are_applied_in_the_query(
     assert response.status_code == 200
     get_pending.assert_awaited_once_with(
         db,
-        ORGANIZATION_ID,
+        organization_id=ORGANIZATION_ID,
+        owner_user_id=None,
         uploaded_by_id=uploaded_by_id,
         exclude_uploaded_by_id=exclude_uploaded_by_id,
     )

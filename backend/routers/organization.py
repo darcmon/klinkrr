@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
-from backend.dependencies import get_current_admin, require_permission
+from backend.dependencies import OwnerContext, get_current_admin, require_permission
 from backend.models.admin_user import AdminUser
 from backend.models.organization import Membership, Organization
 from backend.schemas.auth import OrganizationSummary
@@ -95,9 +95,9 @@ async def update_organization(
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("manage_members")),
+    context: OwnerContext = Depends(require_permission("manage_members")),
 ):
-    organization = await _lock_organization(db, membership.organization_id)
+    organization = await _lock_organization(db, context.organization_id)
 
     changes = {}
     for field, value in body.model_dump(exclude_unset=True).items():
@@ -135,12 +135,12 @@ async def update_organization(
 async def list_members(
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("manage_members")),
+    context: OwnerContext = Depends(require_permission("manage_members")),
 ):
     result = await db.execute(
         select(Membership, AdminUser)
         .join(AdminUser, AdminUser.id == Membership.user_id)
-        .where(Membership.organization_id == membership.organization_id)
+        .where(Membership.organization_id == context.organization_id)
         .order_by(func.lower(AdminUser.display_name), AdminUser.email)
     )
     return MemberListResponse(
@@ -154,12 +154,12 @@ async def add_member(
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("manage_members")),
+    context: OwnerContext = Depends(require_permission("manage_members")),
 ):
     """Add someone by email. If they have no account yet, one is created
     without a password; it links on their first Microsoft or Google sign-in
     with that email."""
-    organization_id = membership.organization_id
+    organization_id = context.organization_id
     await _lock_organization(db, organization_id)
 
     email = body.email  # already trimmed and lowercased by the schema
@@ -210,9 +210,9 @@ async def change_member_role(
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("manage_members")),
+    context: OwnerContext = Depends(require_permission("manage_members")),
 ):
-    organization_id = membership.organization_id
+    organization_id = context.organization_id
     await _lock_organization(db, organization_id)
     target, user = await _get_member(db, organization_id, user_id)
 
@@ -237,10 +237,10 @@ async def remove_member(
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("manage_members")),
+    context: OwnerContext = Depends(require_permission("manage_members")),
 ):
     """Removes the membership, not the account."""
-    organization_id = membership.organization_id
+    organization_id = context.organization_id
     await _lock_organization(db, organization_id)
     target, user = await _get_member(db, organization_id, user_id)
 

@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import api from '../api/client';
-import { useAuth } from './useAuth';
+import { PERSONAL, useAuth } from './useAuth';
 import type { CurrentUser, Permission } from '../types/user';
 
 // Module-level = shared across every component that imports this
@@ -30,6 +30,12 @@ function fetchUser(): Promise<CurrentUser | null> {
     const data: CurrentUser | undefined = await api.get('/admin/me');
     // Ignore responses superseded by a context change or newer request.
     if (thisRequestVersion !== requestVersion) return null;
+    // Zero memberships is normal: work as yourself. Set directly rather than
+    // through selectOrganization, so a "lost access" notice stays visible.
+    if (selectedOrganizationId.value === null && data && data.memberships.length === 0) {
+      selectedOrganizationId.value = PERSONAL;
+      return fetchUser();
+    }
     user.value = data ?? null;
     return user.value;
   })();
@@ -64,10 +70,19 @@ export function useCurrentUser() {
   // Why no organization is active, or '' when one is (or the user isn't loaded).
   const organizationPrompt = computed(() => {
     if (!user.value || user.value.organization) return '';
-    return user.value.memberships.length > 0
-      ? 'Choose an organization above to continue.'
-      : "You're not a member of any organization yet. Ask an owner to invite you.";
+    if (selectedOrganizationId.value === PERSONAL) return '';
+    return 'Choose an organization above to continue.';
   });
 
-  return { user, load, refresh, can, organizationPrompt };
+  const isPersonal = computed(() => selectedOrganizationId.value === PERSONAL);
+
+  // Where this context's public addresses start: "/cedar-hall" or "/@sam".
+  const pathPrefix = computed(() => {
+    if (isPersonal.value) {
+      return user.value?.profile_slug ? `/@${user.value.profile_slug}` : null;
+    }
+    return user.value?.organization ? `/${user.value.organization.slug}` : null;
+  });
+
+  return { user, load, refresh, can, organizationPrompt, isPersonal, pathPrefix };
 }

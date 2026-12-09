@@ -1,7 +1,8 @@
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 
@@ -16,7 +17,9 @@ from backend.db.session import get_db
 from backend.errors import api_error
 from backend.models.admin_user import AdminUser
 from backend.models.organization import Membership
-from backend.permissions import Permission, has_permission
+from backend.permissions import (
+    PERSONAL_PERMISSIONS, Permission, permissions_for,
+)
 from backend.services.web_risk_client import WebRiskClient
 
 ALGORITHM = "HS256"
@@ -156,19 +159,93 @@ async def get_current_membership(
     )
 
 
+@dataclass(frozen=True)
+class OwnerContext:
+    """Who a request acts for: an organization, or the signed-in person."""
+    organization_id: uuid.UUID | None
+    owner_user_id: uuid.UUID | None
+    path_prefix: str  # public addresses start here: "/cedar-hall" or "/@sam"
+    permissions: frozenset[Permission]
+    allow_self_approval: bool
+
+    @property
+    def owner(self) -> dict:
+        """Keyword arguments for the scoping and slug helpers."""
+        return {"organization_id": self.organization_id,
+                "owner_user_id": self.owner_user_id}
+
+    def can(self, permission: Permission) -> bool:
+        return permission in self.permissions
+
+
+def organization_context(membership: Membership) -> OwnerContext:
+    return OwnerContext(
+        organization_id=membership.organization_id,
+        owner_user_id=None,
+        path_prefix=f"/{membership.organization.slug}",
+        permissions=frozenset(permissions_for(membership.role)),
+        allow_self_approval=membership.organization.allow_self_approval,
+    )
+
+
+def personal_context(admin: AdminUser) -> OwnerContext:
+    if admin.profile_slug is None:
+        raise api_error(409, "profile_slug_required", "Choose your username first.")
+    return OwnerContext(
+        organization_id=None,
+        owner_user_id=admin.id,
+        path_prefix=f"/@{admin.profile_slug}",
+        permissions=frozenset(PERSONAL_PERMISSIONS),
+        # Personal locations never require approval, so this is moot.
+        allow_self_approval=True,
+    )
+
+
+# `X-Owner-Context: personal` selects the signed-in person instead of an organization.
+OwnerContextHeader = Annotated[
+    Literal["personal"] | None, Header(alias="X-Owner-Context")
+]
+
+
+def selects_personal(owner_context: str | None, organization_id: uuid.UUID | None) -> bool:
+    """Whether the request asked for the personal context. Asking for both is an error."""
+    if owner_context != "personal":
+        return False
+    if organization_id is not None:
+        raise api_error(400, "owner_context_conflict",
+                        "Send X-Owner-Context or X-Organization-ID, not both.")
+    return True
+
+
+async def get_owner_context(
+    admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+    owner_context: OwnerContextHeader = None,
+    organization_id: Annotated[
+        uuid.UUID | None, Header(alias="X-Organization-ID")
+    ] = None,
+) -> OwnerContext:
+    """`X-Owner-Context: personal` selects the signed-in person. Otherwise it's
+    the selected (or sole) membership, so personal is never chosen implicitly."""
+    if selects_personal(owner_context, organization_id):
+        return personal_context(admin)
+    membership = await get_current_membership(admin, db, organization_id)
+    return organization_context(membership)
+
+
 def require_permission(permission: Permission):
-    """Dependency that returns the caller's membership if their role has
+    """Dependency that returns the caller's owner context if it allows
     `permission`, and raises 403 otherwise."""
 
     async def check(
-        membership: Membership = Depends(get_current_membership),
-    ) -> Membership:
-        if not has_permission(membership.role, permission):
+        context: OwnerContext = Depends(get_owner_context),
+    ) -> OwnerContext:
+        if not context.can(permission):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your role doesn't allow this",
             )
-        return membership
+        return context
 
     return check
 

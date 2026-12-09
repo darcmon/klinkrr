@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from backend import dependencies
 from backend.db.session import get_db
 from backend.dependencies import select_membership
-from backend.models.organization import Membership
+from backend.models.organization import Membership, Organization
 
 
 def test_selection_requires_membership_and_never_falls_back():
@@ -40,6 +40,9 @@ async def test_permission_uses_selected_organization(selection, expected_status,
     user_id = uuid4()
     owner = Membership(organization_id=uuid4(), user_id=user_id, role="owner")
     uploader = Membership(organization_id=uuid4(), user_id=user_id, role="uploader")
+    # Loaded alongside each membership in production (lazy="joined").
+    for member in (owner, uploader):
+        member.organization = Organization(slug="acme", allow_self_approval=True)
     memberships = [owner] if selection == "revoked" else [owner, uploader]
     monkeypatch.setattr(dependencies, "load_memberships", AsyncMock(return_value=memberships))
     app = FastAPI()

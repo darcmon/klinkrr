@@ -16,12 +16,11 @@ const props = defineProps<{
   disabled?: boolean;
   // Shown above the search, e.g. when a prefilled location wasn't found.
   notice?: string | null;
-  organizationSlug: string | null;
+  // Where the new location's address starts: "/cedar-hall" or "/@sam".
+  pathPrefix: string | null;
 }>();
 
-const draftPrefix = computed(() =>
-  props.organizationSlug ? `/${props.organizationSlug}/` : null,
-);
+const draftPrefix = computed(() => (props.pathPrefix ? `${props.pathPrefix}/` : null));
 
 // A write to the model reaches the parent's v-model on its next render, so
 // reading `destination.value` straight after writing it returns the old value.

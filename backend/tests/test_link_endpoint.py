@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import dependencies
 from backend.dependencies import (
+    organization_context,
     get_current_admin,
-    get_current_membership,
+    get_owner_context,
     get_db,
     get_web_risk_client,
 )
@@ -42,11 +43,11 @@ async def test_flagged_url_does_not_create_version(monkeypatch):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
     app.dependency_overrides[get_web_risk_client] = lambda: web_risk
 
     transport = httpx.ASGITransport(app=app)
@@ -91,11 +92,11 @@ async def test_invalid_url_is_rejected_before_business_logic(monkeypatch, url):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
     app.dependency_overrides[get_web_risk_client] = lambda: web_risk
 
     transport = httpx.ASGITransport(app=app)
@@ -141,11 +142,11 @@ async def test_web_risk_failure_does_not_create_version(monkeypatch):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
     app.dependency_overrides[get_web_risk_client] = lambda: web_risk
 
     transport = httpx.ASGITransport(app=app)
@@ -213,11 +214,11 @@ async def test_clear_url_returns_submission_outcome(monkeypatch, final_status):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
     app.dependency_overrides[get_web_risk_client] = lambda: web_risk
 
     transport = httpx.ASGITransport(app=app)
@@ -289,11 +290,11 @@ async def test_missing_location_does_not_create_version(monkeypatch):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
     app.dependency_overrides[get_web_risk_client] = lambda: web_risk
 
     transport = httpx.ASGITransport(app=app)
@@ -366,11 +367,11 @@ async def test_missing_web_risk_key_blocks_creation(monkeypatch):
     app.include_router(upload.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(

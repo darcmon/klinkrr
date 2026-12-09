@@ -4,6 +4,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
+from backend.models.admin_user import AdminUser
 from backend.models.location import Location
 from backend.models.file_version import FileVersion
 from backend.models.organization import Organization
@@ -92,6 +93,31 @@ async def _serve_location(
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-cache, must-revalidate",
         },
+    )
+
+
+# Declared before the organization route, which would otherwise match "@sam" as
+# an organization slug. Organization slugs can't contain "@", so the two never overlap.
+@router.get("/@{profile_slug}/{location_slug}")
+async def serve_personal_location(
+    profile_slug: str,
+    location_slug: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    location_query = (
+        select(Location)
+        .join(AdminUser, AdminUser.id == Location.owner_user_id)
+        .where(
+            AdminUser.profile_slug == profile_slug,
+            # A deactivated account's links stop working (once the cache expires).
+            AdminUser.is_active.is_(True),
+            Location.slug == location_slug,
+            Location.deleted_at.is_(None),
+        )
+    )
+    return await _serve_location(
+        f"@{profile_slug}/{location_slug}", location_query, request, db
     )
 
 

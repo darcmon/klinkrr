@@ -8,7 +8,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.dependencies import get_current_admin, get_current_membership, get_db
+from backend.dependencies import (
+    get_current_admin, get_db, get_owner_context, organization_context,
+)
 from backend.services.audit_service import AuditService
 from backend.routers import approval
 
@@ -34,11 +36,11 @@ async def test_rejecting_reviewed_version_returns_readable_error(monkeypatch):
     app.include_router(approval.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
 
     version_id = uuid4()
     transport = httpx.ASGITransport(app=app)
@@ -57,6 +59,7 @@ async def test_rejecting_reviewed_version_returns_readable_error(monkeypatch):
         reviewed_by=admin.email,
         reviewed_by_id=admin.id,
         organization_id=ANY,
+        owner_user_id=None,
         can_review_others=True,
         notes=None,
     )
@@ -90,11 +93,11 @@ async def test_rejection_returns_review_and_records_audit(monkeypatch):
     app.include_router(approval.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
@@ -120,6 +123,7 @@ async def test_rejection_returns_review_and_records_audit(monkeypatch):
         reviewed_by=admin.email,
         reviewed_by_id=admin.id,
         organization_id=ANY,
+        owner_user_id=None,
         can_review_others=True,
         notes="Please update the document.",
     )

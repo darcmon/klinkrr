@@ -7,10 +7,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
-from backend.dependencies import get_current_admin, get_current_membership
+from backend.dependencies import OwnerContext, get_current_admin, get_owner_context
 from backend.models.admin_user import AdminUser
-from backend.models.organization import Membership
-from backend.permissions import has_permission
 from backend.services import scoping
 from backend.services.content_disposition import content_disposition
 from backend.schemas.file_version import VersionArchiveResponse, FileVersionResponse
@@ -27,9 +25,9 @@ async def list_versions(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
-    location = await scoping.get_location(db, membership.organization_id, slug)
+    location = await scoping.get_location(db, slug=slug, **context.owner)
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
     versions, total = await approval_service.get_versions_for_location(
@@ -43,7 +41,7 @@ async def list_versions(
     return VersionArchiveResponse(
         location_slug=location.slug,
         location_display_name=location.display_name,
-        public_path=f"/{membership.organization.slug}/{location.slug}",
+        public_path=f"{context.path_prefix}/{location.slug}",
         versions=versions,
         total=total,
         page=page,
@@ -55,9 +53,9 @@ async def list_versions(
 async def download_version(
     version_id: UUID,
     db: AsyncSession = Depends(get_db),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
-    version = await scoping.get_version(db, membership.organization_id, version_id)
+    version = await scoping.get_version(db, version_id=version_id, **context.owner)
     if not version:
         raise HTTPException(status_code=404, detail="Version not found")
 
@@ -82,14 +80,12 @@ async def delete_version(
     version_id: UUID,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
-    version = await scoping.get_version(db, membership.organization_id, version_id)
+    version = await scoping.get_version(db, version_id=version_id, **context.owner)
     if not version:
         raise HTTPException(status_code=404, detail="Version not found")
-    if version.uploaded_by_id != admin.id and not has_permission(
-        membership.role, "manage_locations"
-    ):
+    if version.uploaded_by_id != admin.id and not context.can("manage_locations"):
         raise HTTPException(
             status_code=403,
             detail="You can only delete versions you uploaded",

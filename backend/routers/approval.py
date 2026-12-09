@@ -4,9 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
-from backend.dependencies import get_current_admin, get_current_membership
+from backend.dependencies import OwnerContext, get_current_admin, get_owner_context
 from backend.models.admin_user import AdminUser
-from backend.models.organization import Membership
 from backend.schemas.file_version import (
     ApprovalRequest,
     ApprovalResponse,
@@ -29,23 +28,23 @@ async def list_pending(
     filter: Literal["all", "waiting_on_me", "mine"] = Query("all"),
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
     """List pending uploads across the organization's locations.
 
     `waiting_on_me` is other people's versions the caller can review;
     `mine` is the caller's own. Each item says what the caller may do to it.
     """
-    can_approve_own, can_review_others = review_capabilities(membership)
+    can_approve_own, can_review_others = review_capabilities(context)
 
     if filter == "waiting_on_me" and not can_review_others:
         return []
 
     rows = await approval_service.get_pending_versions(
         db,
-        membership.organization_id,
         uploaded_by_id=admin.id if filter == "mine" else None,
         exclude_uploaded_by_id=admin.id if filter == "waiting_on_me" else None,
+        **context.owner,
     )
 
     results: list[PendingVersionResponse] = []
@@ -76,16 +75,16 @@ async def approve_version(
     body: ApprovalRequest | None = None,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
-    can_approve_own, can_review_others = review_capabilities(membership)
+    can_approve_own, can_review_others = review_capabilities(context)
     try:
         version, location = await approval_service.approve_version(
             db=db,
             version_id=version_id,
             reviewed_by=admin.email,
             reviewed_by_id=admin.id,
-            organization_id=membership.organization_id,
+            **context.owner,
             can_approve_own=can_approve_own,
             can_review_others=can_review_others,
             notes=body.notes if body else None,
@@ -127,17 +126,17 @@ async def reject_version(
     body: ApprovalRequest | None = None,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
     """Reject a pending file version."""
-    _, can_review_others = review_capabilities(membership)
+    _, can_review_others = review_capabilities(context)
     try:
         version, location = await approval_service.reject_version(
             db=db,
             version_id=version_id,
             reviewed_by=admin.email,
             reviewed_by_id=admin.id,
-            organization_id=membership.organization_id,
+            **context.owner,
             can_review_others=can_review_others,
             notes=body.notes if body else None,
         )

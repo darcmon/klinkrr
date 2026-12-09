@@ -24,7 +24,7 @@ it('loads the profile after signing in and stops requesting it after logout', as
   const { useCurrentUser } = await import('./useCurrentUser');
   const auth = useAuth();
   const profile = useCurrentUser();
-  const user = { id: 'user-1', avatar_url: null };
+  const user = { id: 'user-1', avatar_url: null, memberships: [{}] };
   get.mockResolvedValue(user);
 
   auth.setToken('test-token');
@@ -64,4 +64,34 @@ it('clears permissions immediately and ignores an old response after A → B →
   expect(await oldRequest).toBeNull();
   expect(profile.user.value).toEqual(currentUser);
   expect(profile.can('manage_members')).toBe(false);
+});
+
+it('works as yourself when there are no memberships', async () => {
+  const { useAuth, PERSONAL } = await import('./useAuth');
+  const { useCurrentUser } = await import('./useCurrentUser');
+  const auth = useAuth();
+  get.mockResolvedValue({ id: 'user-1', memberships: [] });
+
+  auth.setToken('test-token');
+  await useCurrentUser().load();
+
+  expect(auth.selectedOrganizationId.value).toBe(PERSONAL);
+  expect(get).toHaveBeenCalledTimes(2); // asked again, as yourself
+});
+
+it('builds public addresses for the selected context', async () => {
+  const { useAuth, PERSONAL } = await import('./useAuth');
+  const { useCurrentUser } = await import('./useCurrentUser');
+  const auth = useAuth();
+  const profile = useCurrentUser();
+  auth.setToken('test-token');
+
+  // Selecting clears the cached user, so set it after choosing.
+  auth.selectOrganization(PERSONAL);
+  profile.user.value = { profile_slug: 'sam', organization: null } as never;
+  expect(profile.pathPrefix.value).toBe('/@sam');
+
+  auth.selectOrganization('org-a');
+  profile.user.value = { profile_slug: 'sam', organization: { slug: 'cedar-hall' } } as never;
+  expect(profile.pathPrefix.value).toBe('/cedar-hall');
 });

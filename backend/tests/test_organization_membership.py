@@ -11,6 +11,8 @@ from backend.db.session import get_db
 from backend.dependencies import (
     get_current_admin,
     get_current_membership,
+    get_owner_context,
+    organization_context,
 )
 from backend.models.location import Location
 from backend.routers import locations
@@ -57,6 +59,7 @@ def location_for(version, organization_id=ORGANIZATION_ID):
         id=version.location_id,
         slug="documents",
         organization_id=organization_id,
+        owner_user_id=None,
         current_approved_version_id=None,
     )
 
@@ -190,7 +193,7 @@ async def test_create_location_records_organization_creator_and_policy(
     admin = SimpleNamespace(id=uuid4(), email="admin@example.com")
     membership = SimpleNamespace(
         organization_id=uuid4(), role="manager",
-        organization=SimpleNamespace(slug="acme"),
+        organization=SimpleNamespace(slug="acme", allow_self_approval=True),
     )
 
     db = MagicMock(spec=AsyncSession)
@@ -213,7 +216,7 @@ async def test_create_location_records_organization_creator_and_policy(
     app.include_router(locations.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: membership
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(membership)
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

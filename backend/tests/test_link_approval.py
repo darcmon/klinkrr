@@ -17,6 +17,7 @@ async def test_approving_link_schedules_cache_invalidation():
         id=location_id,
         slug="handbook",
         organization_id=uuid4(),
+        owner_user_id=None,
         current_approved_version_id=old_version_id,
     )
     version = SimpleNamespace(

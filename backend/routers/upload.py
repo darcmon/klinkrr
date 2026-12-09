@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import get_settings
 from backend.db.session import get_db
 from backend.dependencies import (
+    OwnerContext,
     get_current_admin,
     get_web_risk_client,
     require_permission,
@@ -23,7 +24,6 @@ from backend.errors import api_error
 from backend.models.admin_user import AdminUser
 from backend.models.file_version import FileVersion
 from backend.models.location import Location
-from backend.models.organization import Membership
 from backend.schemas.file_version import (
     FileVersionUploadResponse,
     LinkVersionCreate,
@@ -91,12 +91,12 @@ async def upload_file(
     id: UUID | None = Form(None),
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("submit")),
+    context: OwnerContext = Depends(require_permission("submit")),
 ):
     settings = get_settings()
 
     # 1. Find the location
-    location = await get_location(db, membership.organization_id, slug)
+    location = await get_location(db, slug=slug, **context.owner)
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
 
@@ -189,10 +189,10 @@ async def create_link(
     response: Response,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("submit")),
+    context: OwnerContext = Depends(require_permission("submit")),
     web_risk: WebRiskClient = Depends(get_web_risk_client),
 ):
-    location = await get_location(db, membership.organization_id, slug)
+    location = await get_location(db, slug=slug, **context.owner)
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found")
 

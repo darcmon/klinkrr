@@ -28,6 +28,11 @@ MINIMUM_ROLE: dict[Permission, str] = {
     "manage_members": "owner",
 }
 
+# Your personal context: everything except managing members (it has none).
+PERSONAL_PERMISSIONS: list[Permission] = [
+    p for p in MINIMUM_ROLE if p != "manage_members"
+]
+
 
 def has_permission(role: str, permission: Permission) -> bool:
     return ROLES.index(role) >= ROLES.index(MINIMUM_ROLE[permission])
@@ -37,13 +42,11 @@ def permissions_for(role: str) -> list[Permission]:
     return [p for p in MINIMUM_ROLE if has_permission(role, p)]
 
 
-def review_capabilities(membership) -> tuple[bool, bool]:
-    """(can_approve_own, can_review_others) for a membership.
+def review_capabilities(context) -> tuple[bool, bool]:
+    """(can_approve_own, can_review_others) for an owner context.
 
     Approving your own version needs both the role permission and the
     organization's allow_self_approval setting.
     """
-    can_approve_own = membership.organization.allow_self_approval and has_permission(
-        membership.role, "approve_own"
-    )
-    return can_approve_own, has_permission(membership.role, "review_any")
+    can_approve_own = context.allow_self_approval and context.can("approve_own")
+    return can_approve_own, context.can("review_any")

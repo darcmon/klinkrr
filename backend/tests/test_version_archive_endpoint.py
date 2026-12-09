@@ -8,7 +8,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.dependencies import get_current_admin, get_current_membership, get_db
+from backend.dependencies import (
+    get_current_admin, get_db, get_owner_context, organization_context,
+)
 from backend.routers import archive
 
 
@@ -55,11 +57,11 @@ async def test_archive_includes_link_fields(monkeypatch, organization_slug):
     app.include_router(archive.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
         organization=SimpleNamespace(allow_self_approval=True, slug=organization_slug),
-    )
+    ))
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -119,11 +121,11 @@ async def test_link_download_is_rejected(monkeypatch):
     app.include_router(archive.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
-        organization=SimpleNamespace(allow_self_approval=True),
-    )
+        organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
+    ))
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(

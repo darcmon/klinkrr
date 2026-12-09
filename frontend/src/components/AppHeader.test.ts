@@ -15,7 +15,7 @@ vi.mock('vue-router', () => ({
 vi.mock('./ThemeSelector.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../composables/useAuth', async () => {
   const { ref } = await import('vue');
-  return { useAuth: () => ({
+  return { PERSONAL: 'personal', useAuth: () => ({
     logout,
     selectedOrganizationId: ref(null),
     selectOrganization,
@@ -40,7 +40,7 @@ it('offers memberships and restores the selection when switching is blocked', as
   try {
     const select = wrapper.get('select');
     expect(select.findAll('option').map((option) => option.text())).toEqual([
-      'Choose organization', 'Acme', 'Beta',
+      'Publish as…', 'Me', 'Acme', 'Beta',
     ]);
     expect((select.element as HTMLSelectElement).value).toBe('org-a');
     await select.setValue('org-a');
@@ -57,6 +57,9 @@ it('offers memberships and restores the selection when switching is blocked', as
     await select.setValue('org-b');
     expect(selectOrganization).toHaveBeenCalledExactlyOnceWith('org-b');
     expect((select.element as HTMLSelectElement).value).toBe('org-b');
+
+    await select.setValue('personal');
+    expect(selectOrganization).toHaveBeenLastCalledWith('personal');
   } finally {
     wrapper.unmount();
   }

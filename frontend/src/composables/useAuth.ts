@@ -1,5 +1,9 @@
 import { ref, computed } from 'vue';
 
+// Stored in selectedOrganizationId to mean "publish as yourself". The API
+// client sends it as X-Owner-Context instead of an organization id.
+export const PERSONAL = 'personal';
+
 // Module-level = shared across every component that imports this
 const token = ref<string | null>(localStorage.getItem('token'));
 const selectedOrganizationId = ref<string | null>(null);

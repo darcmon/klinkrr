@@ -7,13 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
 from backend.dependencies import (
+    OwnerContextHeader,
     get_current_admin,
     load_memberships,
     select_membership,
+    selects_personal,
 )
 from backend.errors import api_error
 from backend.models.admin_user import AdminUser
-from backend.permissions import permissions_for
+from backend.permissions import PERSONAL_PERMISSIONS, permissions_for
 from backend.schemas.auth import (
     AdminUserResponse,
     MembershipSummary,
@@ -35,9 +37,17 @@ router = APIRouter(prefix="/admin", tags=["auth"])
 
 async def _me_response(
     db: AsyncSession, admin: AdminUser, organization_id: UUID | None = None,
+    owner_context: str | None = None,
 ) -> AdminUserResponse:
     memberships = await load_memberships(db, admin.id)
-    membership = select_membership(memberships, organization_id)
+    personal = selects_personal(owner_context, organization_id)
+    membership = None if personal else select_membership(memberships, organization_id)
+    if personal:
+        permissions = PERSONAL_PERMISSIONS
+    elif membership:
+        permissions = permissions_for(membership.role)
+    else:
+        permissions = []
     sign_in_methods = [
         method
         for method, linked in (
@@ -58,7 +68,7 @@ async def _me_response(
             else None
         ),
         role=membership.role if membership else None,
-        permissions=permissions_for(membership.role) if membership else [],
+        permissions=permissions,
         memberships=[MembershipSummary.model_validate(item) for item in memberships],
         sign_in_methods=sign_in_methods,
     )
@@ -69,8 +79,9 @@ async def get_me(
     admin: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
     organization_id: UUID | None = Header(default=None, alias="X-Organization-ID"),
+    owner_context: OwnerContextHeader = None,
 ):
-    return await _me_response(db, admin, organization_id)
+    return await _me_response(db, admin, organization_id, owner_context)
 
 
 @router.patch("/me", response_model=AdminUserResponse)
@@ -79,6 +90,7 @@ async def update_me(
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
     organization_id: UUID | None = Header(default=None, alias="X-Organization-ID"),
+    owner_context: OwnerContextHeader = None,
 ):
     display_name = body.display_name.strip()
     if not display_name:
@@ -86,7 +98,7 @@ async def update_me(
 
     admin.display_name = display_name
     await db.flush()
-    return await _me_response(db, admin, organization_id)
+    return await _me_response(db, admin, organization_id, owner_context)
 
 
 def _profile_slug_error(reason: Unavailable) -> HTTPException:
@@ -103,6 +115,7 @@ async def claim_profile_slug(
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
     organization_id: UUID | None = Header(default=None, alias="X-Organization-ID"),
+    owner_context: OwnerContextHeader = None,
 ):
     """Claim the permanent /@{profile_slug} address. It is set once and never
     changes; repeating the same claim succeeds, so a retry is harmless."""
@@ -120,7 +133,7 @@ async def claim_profile_slug(
         .execution_options(populate_existing=True)
     )
     if admin.profile_slug == slug:
-        return await _me_response(db, admin, organization_id)
+        return await _me_response(db, admin, organization_id, owner_context)
     if admin.profile_slug is not None:
         raise api_error(
             409, "profile_slug_permanent", "Your profile address can't be changed."
@@ -144,4 +157,4 @@ async def claim_profile_slug(
         request=request,
         details={"profile_slug": slug},
     )
-    return await _me_response(db, admin, organization_id)
+    return await _me_response(db, admin, organization_id, owner_context)

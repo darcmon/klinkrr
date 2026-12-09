@@ -1,4 +1,4 @@
-import { useAuth } from '../composables/useAuth';
+import { PERSONAL, useAuth } from '../composables/useAuth';
 import { useCurrentUser } from '../composables/useCurrentUser';
 
 const { selectedOrganizationId, loseOrganizationAccess, logout } = useAuth();
@@ -120,8 +120,11 @@ function authHeaders(): Record<string, string> {
     Authorization: `Bearer ${token}`,
   };
 
-  if (selectedOrganizationId.value !== null) {
-    headers['X-Organization-ID'] = selectedOrganizationId.value;
+  const selected = selectedOrganizationId.value;
+  if (selected === PERSONAL) {
+    headers['X-Owner-Context'] = 'personal';
+  } else if (selected !== null) {
+    headers['X-Organization-ID'] = selected;
   }
 
   return headers;

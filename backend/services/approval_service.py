@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.models.location import Location
 from backend.models.file_version import FileVersion
 from backend.services.audit_service import audit_service
+from backend.services.scoping import owner_clause
 
 
 class VersionNotFound(ValueError):
@@ -55,7 +56,8 @@ class ApprovalService:
         self,
         db: AsyncSession,
         version_id: UUID,
-        organization_id: UUID,
+        organization_id: UUID | None,
+        owner_user_id: UUID | None = None,
     ) -> tuple[FileVersion, Location]:
         version = await db.get(FileVersion, version_id)
         if version is None:
@@ -70,7 +72,9 @@ class ApprovalService:
         location = location_result.scalar_one_or_none()
         if location is None:
             raise ValueError("Location not found")
-        if location.organization_id != organization_id:
+        # Another owner's version behaves exactly like a missing one.
+        owner = (location.organization_id, location.owner_user_id)
+        if owner != (organization_id, owner_user_id):
             raise VersionNotFound("Version not found")
 
         await db.refresh(version)
@@ -147,14 +151,15 @@ class ApprovalService:
         version_id: UUID,
         reviewed_by: str,
         reviewed_by_id: UUID,
-        organization_id: UUID,
+        organization_id: UUID | None,
         *,
+        owner_user_id: UUID | None = None,
         can_approve_own: bool,
         can_review_others: bool,
         notes: str | None = None,
     ) -> tuple[FileVersion, Location]:
         version, location = await self._get_version_for_review(
-            db, version_id, organization_id
+            db, version_id, organization_id, owner_user_id
         )
 
         if version.status != "pending":
@@ -188,13 +193,14 @@ class ApprovalService:
         version_id: UUID,
         reviewed_by: str,
         reviewed_by_id: UUID,
-        organization_id: UUID,
+        organization_id: UUID | None,
         *,
+        owner_user_id: UUID | None = None,
         can_review_others: bool,
         notes: str | None = None,
     ) -> tuple[FileVersion, Location]:
         version, location = await self._get_version_for_review(
-            db, version_id, organization_id
+            db, version_id, organization_id, owner_user_id
         )
 
         if version.status != "pending":
@@ -225,8 +231,9 @@ class ApprovalService:
     async def get_pending_versions(
         self,
         db: AsyncSession,
-        organization_id: UUID,
+        organization_id: UUID | None,
         *,
+        owner_user_id: UUID | None = None,
         uploaded_by_id: UUID | None = None,
         exclude_uploaded_by_id: UUID | None = None,
     ) -> list[tuple[FileVersion, Location]]:
@@ -237,7 +244,7 @@ class ApprovalService:
             .where(
                 FileVersion.status == "pending",
                 FileVersion.deleted_at.is_(None),
-                Location.organization_id == organization_id,
+                owner_clause(organization_id, owner_user_id=owner_user_id),
             )
             .order_by(FileVersion.uploaded_at.desc())
         )

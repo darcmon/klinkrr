@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import api, { API_URL } from '../api/client';
+import { useCurrentUser } from '../composables/useCurrentUser';
 import { useLeaveGuard } from '../composables/useLeaveGuard';
 import type { LocationSummary } from '../types/location';
 
@@ -8,6 +9,7 @@ import BaseField from '../components/BaseField.vue';
 import BaseButton from '../components/BaseButton.vue';
 import StateMessage from '../components/StateMessage.vue';
 
+const { isPersonal } = useCurrentUser();
 const locations = ref<LocationSummary[]>([]);
 const loading = ref(true);
 const error = ref('');
@@ -56,6 +58,8 @@ async function createLocation() {
       display_name: form.value.display_name,
       description: form.value.description || null,
       reminder_email: form.value.reminder_email || null,
+      // Personal locations can't require approval; organizations keep the default.
+      ...(isPersonal.value ? { approval_required: false } : {}),
     });
 
     if (created === undefined) return;

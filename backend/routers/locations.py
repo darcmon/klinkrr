@@ -9,15 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
 from backend.dependencies import (
+    OwnerContext,
     get_current_admin,
-    get_current_membership,
+    get_owner_context,
     require_permission,
 )
 from backend.errors import api_error
 from backend.models.admin_user import AdminUser
 from backend.models.location import Location
-from backend.models.organization import Membership
-from backend.permissions import has_permission
 from backend.services import scoping
 from backend.services.audit_service import audit_service
 from backend.services.location_summaries import (
@@ -51,11 +50,11 @@ async def list_locations(
     sort: Literal["slug", "name", "recent_submission"] = Query("slug"),
     limit: int | None = Query(None, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
     """`q` matches display names and slugs, case-insensitively.
     `recent_submission` puts the locations with the latest submissions first."""
-    query = scoping.active_locations(membership.organization_id)
+    query = scoping.active_locations(**context.owner)
 
     if q and q.strip():
         pattern = f"%{_escape_like(q.strip())}%"
@@ -87,14 +86,14 @@ async def list_locations(
     locations = list((await db.execute(query)).scalars().all())
     return LocationListResponse(
         locations=await location_responses(
-            db, locations, organization_slug=membership.organization.slug
+            db, locations, path_prefix=context.path_prefix
         ),
         total=total,
     )
 
 
-def _slug_error(status: SlugStatus, membership: Membership) -> HTTPException:
-    taken_by = owner_name_for(status, membership.organization_id)
+def _slug_error(status: SlugStatus, context: OwnerContext) -> HTTPException:
+    taken_by = owner_name_for(status, **context.owner)
     extra = {"taken_by": taken_by} if taken_by else {}
     return api_error(
         409, f"slug_{status.reason}", slug_error_message(status, taken_by), **extra
@@ -104,7 +103,7 @@ def _slug_error(status: SlugStatus, membership: Membership) -> HTTPException:
 async def _replay_or_conflict(
     existing: Location,
     body: LocationCreate,
-    membership: Membership,
+    context: OwnerContext,
     response: Response,
     db: AsyncSession,
 ) -> LocationResponse:
@@ -112,14 +111,24 @@ async def _replay_or_conflict(
     arriving again returns it; anything else is a conflict."""
     if (
         existing.slug == body.slug
-        and existing.organization_id == membership.organization_id
+        and existing.organization_id == context.organization_id
+        and existing.owner_user_id == context.owner_user_id
         and existing.deleted_at is None
     ):
         response.status_code = 200
         return (await location_responses(
-            db, [existing], organization_slug=membership.organization.slug
+            db, [existing], path_prefix=context.path_prefix
         ))[0]
     raise api_error(409, "id_conflict", "This id belongs to a different location.")
+
+
+def _check_personal_approval(context: OwnerContext, approval_required: bool | None) -> None:
+    """Personal locations always publish immediately: there's no one else to approve."""
+    if context.owner_user_id is not None and approval_required:
+        raise api_error(
+            422, "personal_approval_unsupported",
+            "Personal locations publish without approval.",
+        )
 
 
 @router.post("", response_model=LocationResponse, status_code=201)
@@ -129,11 +138,10 @@ async def create_location(
     response: Response,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(require_permission("create_location")),
+    context: OwnerContext = Depends(require_permission("create_location")),
 ):
-    if not body.approval_required and not has_permission(
-        membership.role, "manage_locations"
-    ):
+    _check_personal_approval(context, body.approval_required)
+    if not body.approval_required and not context.can("manage_locations"):
         raise HTTPException(
             status_code=403,
             detail="Only managers can create a location that publishes without approval",
@@ -142,11 +150,11 @@ async def create_location(
     if body.id is not None:
         existing = await db.get(Location, body.id)
         if existing is not None:
-            return await _replay_or_conflict(existing, body, membership, response, db)
+            return await _replay_or_conflict(existing, body, context, response, db)
 
-    status = await slug_status(db, body.slug, organization_id=membership.organization_id)
+    status = await slug_status(db, body.slug, **context.owner)
     if not status.available:
-        raise _slug_error(status, membership)
+        raise _slug_error(status, context)
 
     location = Location(
         id=body.id or uuid.uuid4(),
@@ -154,7 +162,8 @@ async def create_location(
         display_name=body.display_name,
         description=body.description,
         reminder_email=body.reminder_email,
-        organization_id=membership.organization_id,
+        organization_id=context.organization_id,
+        owner_user_id=context.owner_user_id,
         created_by_id=admin.id,
     )
     location.approval_required = body.approval_required
@@ -169,10 +178,10 @@ async def create_location(
             existing = await db.get(Location, body.id)
             if existing is not None:
                 return await _replay_or_conflict(
-                    existing, body, membership, response, db
+                    existing, body, context, response, db
                 )
-        status = await slug_status(db, body.slug, organization_id=membership.organization_id)
-        raise _slug_error(status, membership)
+        status = await slug_status(db, body.slug, **context.owner)
+        raise _slug_error(status, context)
 
     await audit_service.log(
         db,
@@ -187,7 +196,7 @@ async def create_location(
     )
 
     return (await location_responses(
-        db, [location], organization_slug=membership.organization.slug
+        db, [location], path_prefix=context.path_prefix
     ))[0]
 
 
@@ -196,15 +205,15 @@ async def create_location(
 async def check_slug_availability(
     slug: str = Query(..., max_length=200),
     db: AsyncSession = Depends(get_db),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
     """Uses the same rules as creation. Advisory only: it doesn't reserve the
     slug, so creation can still return 409."""
-    status = await slug_status(db, slug, organization_id=membership.organization_id)
+    status = await slug_status(db, slug, **context.owner)
     if status.available:
         return SlugAvailabilityResponse(available=True, reason=None)
 
-    taken_by = owner_name_for(status, membership.organization_id)
+    taken_by = owner_name_for(status, **context.owner)
     return SlugAvailabilityResponse(
         available=False,
         reason=status.reason,
@@ -217,13 +226,13 @@ async def check_slug_availability(
 async def get_location(
     slug: str,
     db: AsyncSession = Depends(get_db),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
-    location = await scoping.get_location(db, membership.organization_id, slug)
+    location = await scoping.get_location(db, slug=slug, **context.owner)
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
     return (await location_responses(
-        db, [location], organization_slug=membership.organization.slug
+        db, [location], path_prefix=context.path_prefix
     ))[0]
 
 
@@ -238,10 +247,11 @@ async def update_location(
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: AdminUser = Depends(get_current_admin),
-    membership: Membership = Depends(get_current_membership),
+    context: OwnerContext = Depends(get_owner_context),
 ):
+    _check_personal_approval(context, body.approval_required)
     location = await scoping.get_location(
-        db, membership.organization_id, slug, for_update=True
+        db, slug=slug, for_update=True, **context.owner
     )
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -253,7 +263,7 @@ async def update_location(
         if field in update_data and update_data[field] is None:
             del update_data[field]
 
-    can_manage = has_permission(membership.role, "manage_locations")
+    can_manage = context.can("manage_locations")
 
     changes_policy = (
         "approval_required" in update_data
@@ -297,5 +307,5 @@ async def update_location(
         )
 
     return (await location_responses(
-        db, [location], organization_slug=membership.organization.slug
+        db, [location], path_prefix=context.path_prefix
     ))[0]

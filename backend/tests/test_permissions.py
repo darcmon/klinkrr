@@ -12,6 +12,8 @@ from backend.db.session import get_db
 from backend.dependencies import (
     get_current_admin,
     get_current_membership,
+    get_owner_context,
+    organization_context,
     require_permission,
 )
 from backend.models.location import Location
@@ -39,6 +41,7 @@ def client_for(router, db, admin, member):
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
     app.dependency_overrides[get_current_membership] = lambda: member
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(member)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     )
@@ -67,9 +70,9 @@ def test_roles_inherit_permissions_from_lower_roles():
 async def test_require_permission_rejects_roles_without_it():
     check = require_permission("review_any")
 
-    assert await check(membership=membership("approver")) is not None
+    assert await check(context=organization_context(membership("approver"))) is not None
     with pytest.raises(HTTPException) as error:
-        await check(membership=membership("uploader"))
+        await check(context=organization_context(membership("uploader")))
     assert error.value.status_code == 403
 
 
@@ -261,6 +264,29 @@ async def test_me_works_without_a_membership(monkeypatch):
     assert response.json()["role"] is None
     assert response.json()["permissions"] == []
     assert response.json()["memberships"] == []
+
+
+@pytest.mark.asyncio
+async def test_me_in_the_personal_context(monkeypatch):
+    admin = SimpleNamespace(
+        id=uuid4(), email="a@example.com", display_name="A",
+        microsoft_sub=None, google_sub="google-sub", avatar_url=None,
+        profile_slug=None,  # first run still works before a username exists
+    )
+    monkeypatch.setattr(auth, "load_memberships", AsyncMock(return_value=[]))
+
+    async with client_for(auth.router, MagicMock(), admin, None) as client:
+        personal = await client.get("/admin/me", headers={"X-Owner-Context": "personal"})
+        both = await client.get("/admin/me", headers={
+            "X-Owner-Context": "personal", "X-Organization-ID": str(uuid4()),
+        })
+
+    assert personal.status_code == 200
+    assert personal.json()["organization"] is None
+    assert personal.json()["permissions"] == [
+        "submit", "create_location", "approve_own", "review_any", "manage_locations",
+    ]
+    assert both.status_code == 400
 
 
 @pytest.mark.asyncio

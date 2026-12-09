@@ -31,7 +31,7 @@ async def location_responses(
     db: AsyncSession,
     locations: list[Location],
     *,
-    organization_slug: str,
+    path_prefix: str,
 ) -> list[LocationResponse]:
     """Responses with the published version and last submission filled in,
     in two queries however many locations there are."""
@@ -68,7 +68,7 @@ async def location_responses(
         response = LocationResponse(
             id=location.id,
             slug=location.slug,
-            public_path=f"/{organization_slug}/{location.slug}",
+            public_path=f"{path_prefix}/{location.slug}",
             display_name=location.display_name,
             description=location.description,
             reminder_email=location.reminder_email,

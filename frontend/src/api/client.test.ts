@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import api from './client';
-import { useAuth } from '../composables/useAuth';
+import { PERSONAL, useAuth } from '../composables/useAuth';
 
 const auth = useAuth();
 
@@ -53,4 +53,14 @@ it('ignores a revoked reply for an organization the user already left', async ()
   await expect(request).rejects.toMatchObject({ code: 'organization_access_denied' });
   expect(auth.selectedOrganizationId.value).toBe('org-b');
   expect(auth.organizationAccessLost.value).toBe(false);
+});
+
+it('sends the personal context instead of an organization id', async () => {
+  const fetch = vi.fn(async () => new Response('{}'));
+  vi.stubGlobal('fetch', fetch);
+  auth.selectOrganization(PERSONAL);
+  await api.get('/admin/locations');
+  const headers = fetch.mock.calls[0][1].headers;
+  expect(headers['X-Owner-Context']).toBe('personal');
+  expect(headers['X-Organization-ID']).toBeUndefined();
 });

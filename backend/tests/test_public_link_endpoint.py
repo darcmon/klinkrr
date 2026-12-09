@@ -44,6 +44,7 @@ async def test_cached_file_without_storage_key_is_unavailable(monkeypatch):
     [
         ("/handbook", "handbook"),
         ("/organomic/handbook", "organomic/handbook"),
+        ("/@sam/handbook", "@sam/handbook"),
     ],
 )
 @pytest.mark.asyncio
@@ -275,3 +276,20 @@ async def test_invalidation_during_read_prevents_stale_cache(monkeypatch):
     assert cache.get("handbook") is None
     db.execute.assert_awaited_once()
     audit_log.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_personal_address_only_serves_active_owners(monkeypatch):
+    db = MagicMock(spec=AsyncSession)
+    query_result = MagicMock()
+    query_result.scalar_one_or_none.return_value = None
+    db.execute.return_value = query_result
+    monkeypatch.setattr(public, "cache_service", CacheService())
+
+    with pytest.raises(HTTPException) as error:
+        await public.serve_personal_location("sam", "menu", MagicMock(), db)
+
+    assert error.value.status_code == 404
+    sql = str(db.execute.call_args.args[0])
+    assert "admin_users.profile_slug" in sql
+    assert "admin_users.is_active" in sql

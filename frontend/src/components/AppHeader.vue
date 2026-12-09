@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useCurrentUser } from '../composables/useCurrentUser';
-import { useAuth } from '../composables/useAuth';
+import { PERSONAL, useAuth } from '../composables/useAuth';
 import { canLeave } from '../composables/useLeaveGuard';
 import BrandMark from './BrandMark.vue';
 import ThemeSelector from './ThemeSelector.vue';
@@ -61,13 +61,14 @@ async function handleLogout() {
 
     <div class="header-actions">
       <select
-        v-if="user && user.memberships.length > 1"
+        v-if="user && user.memberships.length > 0"
         class="form-control organization-select"
-        aria-label="Publish as organization"
+        aria-label="Publish as"
         :value="selectedOrganizationId ?? user.organization?.id ?? ''"
         @change="handleOrganizationChange"
       >
-        <option value="" disabled>Choose organization</option>
+        <option value="" disabled>Publish as…</option>
+        <option :value="PERSONAL">Me</option>
         <option
           v-for="membership in user.memberships"
           :key="membership.organization.id"

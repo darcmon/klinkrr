@@ -9,7 +9,9 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.session import get_db
-from backend.dependencies import get_current_admin, get_current_membership
+from backend.dependencies import (
+    get_current_admin, get_owner_context, organization_context,
+)
 from backend.routers import locations
 
 
@@ -60,11 +62,11 @@ async def test_governance_update_preserves_publication_and_audits_changes(
     app.include_router(locations.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
         organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
-    )
+    ))
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
@@ -125,11 +127,11 @@ async def test_governance_update_returns_404_for_missing_location(monkeypatch):
     app.include_router(locations.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         role="owner",
         organization_id=uuid4(),
         organization=SimpleNamespace(allow_self_approval=True, slug="acme"),
-    )
+    ))
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),

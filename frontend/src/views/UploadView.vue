@@ -24,10 +24,7 @@ import LocationPicker from '../components/submit/LocationPicker.vue';
 import SubmitOutcome from '../components/submit/SubmitOutcome.vue';
 
 const route = useRoute();
-const { user, load: loadCurrentUser } = useCurrentUser();
-const organizationSlug = computed(
-  () => user.value?.organization?.slug ?? null,
-);
+const { load: loadCurrentUser, isPersonal, pathPrefix } = useCurrentUser();
 
 // --- Draft ------------------------------------------------------------------
 
@@ -124,8 +121,8 @@ const summary = computed(() => {
     return {
       name: d.draft.displayName.trim() || 'New location',
       url:
-        organizationSlug.value && d.draft.slug
-          ? publicUrlLabel(`/${organizationSlug.value}/${d.draft.slug}`)
+        pathPrefix.value && d.draft.slug
+          ? publicUrlLabel(`${pathPrefix.value}/${d.draft.slug}`)
           : null,
       isNew: true,
     };
@@ -143,8 +140,9 @@ const outcomeNote = computed(() => {
   if (d.kind === 'none')
     return 'Choose an existing location or create a new one.';
   if (d.kind === 'new') {
-    return d.draft.availability.state === 'unavailable'
-      ? 'This URL path can’t be used.'
+    if (d.draft.availability.state === 'unavailable') return 'This URL path can’t be used.';
+    return isPersonal.value
+      ? 'Creates this location and publishes it immediately.'
       : 'Creates this location, then a pending version. Nothing is public until approved.';
   }
   // No version numbers here: the server decides them.
@@ -162,7 +160,9 @@ const buttonLabel = computed(() => {
     return content.value.tab === 'file' ? 'Processing…' : 'Submitting…';
   }
   if (s.phase === 'unknown') return 'Retry';
-  if (destination.value.kind === 'new') return 'Create location & submit';
+  if (destination.value.kind === 'new') {
+    return isPersonal.value ? 'Create location & publish' : 'Create location & submit';
+  }
   if (currentLocation.value && !currentLocation.value.approval_required) {
     return 'Submit & publish';
   }
@@ -221,7 +221,8 @@ async function createLocation(
         slug: draft.slug,
         display_name: draft.displayName.trim(),
         description: draft.description.trim() || null,
-        // approval_required is left out: new locations here always require it.
+        // Personal locations publish immediately; organization ones start with approval.
+        approval_required: !isPersonal.value,
       },
     );
     if (location === undefined) return null;
@@ -448,7 +449,7 @@ onMounted(() => {
         <LocationPicker
           v-else
           v-model="destination"
-          :organization-slug="organizationSlug"
+          :path-prefix="pathPrefix"
           :disabled="busy"
           :notice="prefillNotice"
         />

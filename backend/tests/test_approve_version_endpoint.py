@@ -8,7 +8,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.dependencies import get_current_admin, get_current_membership, get_db
+from backend.dependencies import (
+    get_current_admin, get_db, get_owner_context, organization_context,
+)
 from backend.routers import approval
 from backend.services.approval_service import ReviewNotAllowed
 from backend.services.audit_service import AuditService
@@ -22,11 +24,11 @@ def build_app(db, admin, *, role="owner", allow_self_approval=True):
     app.include_router(approval.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_admin] = lambda: admin
-    app.dependency_overrides[get_current_membership] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_owner_context] = lambda: organization_context(SimpleNamespace(
         organization_id=ORGANIZATION_ID,
         role=role,
-        organization=SimpleNamespace(allow_self_approval=allow_self_approval),
-    )
+        organization=SimpleNamespace(allow_self_approval=allow_self_approval, slug="acme"),
+    ))
     return app
 
 
@@ -81,6 +83,7 @@ async def test_approve_version_returns_success_and_records_audit(
         reviewed_by=admin.email,
         reviewed_by_id=admin.id,
         organization_id=ORGANIZATION_ID,
+        owner_user_id=None,
         can_approve_own=True,
         can_review_others=True,
         notes="Ready to publish",
