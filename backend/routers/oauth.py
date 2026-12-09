@@ -13,6 +13,7 @@ from backend.config import get_settings
 from backend.db.session import get_db
 from backend.dependencies import create_user_token
 from backend.models.admin_user import AdminUser
+from backend.rate_limit import RateLimiter
 from backend.services.audit_service import audit_service
 import logging
 
@@ -44,6 +45,20 @@ oauth.register(
 
 # The sub column for each provider
 SUB_FIELD = {"microsoft": "microsoft_sub", "google": "google_sub"}
+
+# One sign-in is two requests (start + callback). 20 a minute per IP leaves
+# room for an office signing in together behind one address.
+sign_in_limiter = RateLimiter(limit=20, window=60)
+
+
+def _rate_limited(request: Request) -> RedirectResponse | None:
+    """Send this IP back to the login page if it has made too many sign-in requests."""
+    ip = request.client.host if request.client else "unknown"
+    if sign_in_limiter.allow(ip):
+        return None
+    # Logged, not audited: auditing each refusal would let a flood fill the audit table.
+    logger.warning("Sign-in rate limit reached for %s", ip)
+    return RedirectResponse(f"{settings.frontend_url}/login?error=rate_limited")
 
 # Microsoft's fixed consumer tenant (personal accounts never emit `xms_edov`),
 # paired with Microsoft-owned mailbox domains so third-party aliases on MSA
@@ -170,6 +185,10 @@ async def _sign_in_failed(
 
 
 async def _handle_callback(provider: str, request: Request, db: AsyncSession):
+    limited = _rate_limited(request)
+    if limited:
+        return limited
+
     client = oauth.create_client(provider)
     try:
         token = await client.authorize_access_token(
@@ -226,6 +245,9 @@ async def _handle_callback(provider: str, request: Request, db: AsyncSession):
 
 @router.get("/microsoft")
 async def microsoft_login(request: Request):
+    limited = _rate_limited(request)
+    if limited:
+        return limited
     redirect_uri = str(request.url_for("microsoft_callback"))
     return await oauth.microsoft.authorize_redirect(request, redirect_uri)
 
@@ -237,6 +259,9 @@ async def microsoft_callback(request: Request, db: AsyncSession = Depends(get_db
 
 @router.get("/google")
 async def google_login(request: Request):
+    limited = _rate_limited(request)
+    if limited:
+        return limited
     redirect_uri = str(request.url_for("google_callback"))
     return await oauth.google.authorize_redirect(request, redirect_uri)
 

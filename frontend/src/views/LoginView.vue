@@ -24,6 +24,9 @@ const error = new URLSearchParams(window.location.search).get('error');
     <p v-else-if="error === 'provider'" class="login-error" role="alert">
       Sign-in failed. Please try again.
     </p>
+    <p v-else-if="error === 'rate_limited'" class="login-error" role="alert">
+      Too many sign-in attempts. Wait a minute, then try again.
+    </p>
 
     <div class="sso-options">
       <a :href="`${API_URL}/admin/auth/microsoft`" class="sso-link">
