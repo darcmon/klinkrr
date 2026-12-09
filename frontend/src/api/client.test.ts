@@ -56,11 +56,11 @@ it('ignores a revoked reply for an organization the user already left', async ()
 });
 
 it('sends the personal context instead of an organization id', async () => {
-  const fetch = vi.fn(async () => new Response('{}'));
+  const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}'));
   vi.stubGlobal('fetch', fetch);
   auth.selectOrganization(PERSONAL);
   await api.get('/admin/locations');
-  const headers = fetch.mock.calls[0][1].headers;
+  const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>;
   expect(headers['X-Owner-Context']).toBe('personal');
   expect(headers['X-Organization-ID']).toBeUndefined();
 });
