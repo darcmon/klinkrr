@@ -73,10 +73,13 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_self_serve_enabled: bool = False  # the future flip-switch
+    microsoft_self_serve_enabled: bool = False
     frontend_url: str = "http://localhost:5173"
 
     # upload limits
-    max_upload_size_mb: int = 50
+    max_upload_size_mb: int = 30
+    # Every stored version counts, deleted ones too, until a storage purge exists.
+    personal_storage_limit_mb: int = 500
     allowed_file_types: str = "application/pdf, image/png, image/jpeg"
 
     # cache: in-memory and per process, so run a single API process (see
@@ -135,6 +138,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_size_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def personal_storage_limit_bytes(self) -> int:
+        return self.personal_storage_limit_mb * 1024 * 1024
 
 
 @lru_cache

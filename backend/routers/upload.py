@@ -10,6 +10,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import get_settings
@@ -24,6 +25,7 @@ from backend.errors import api_error
 from backend.models.admin_user import AdminUser
 from backend.models.file_version import FileVersion
 from backend.models.location import Location
+from backend.rate_limit import RateLimiter
 from backend.schemas.file_version import (
     FileVersionUploadResponse,
     LinkVersionCreate,
@@ -36,6 +38,17 @@ from backend.services.scoping import get_location
 from backend.services.web_risk_client import WebRiskClient, WebRiskError
 
 router = APIRouter(prefix="/admin", tags=["upload"])
+
+# Per account, across file and link submissions. Roomy for a person updating
+# many locations at once; caps scripted abuse and the Web Risk lookups it causes.
+submission_limiter = RateLimiter(limit=60, window=3600)
+
+
+def _check_submission_rate(admin: AdminUser) -> None:
+    if not submission_limiter.allow(admin.id):
+        raise api_error(
+            429, "rate_limited", "Too many submissions. Try again in a little while."
+        )
 
 
 def _replay(
@@ -77,6 +90,17 @@ def _replay(
     return existing
 
 
+async def _personal_storage_bytes(db: AsyncSession, owner_user_id: UUID) -> int:
+    """Bytes stored for one person's locations. Deleted versions count: their
+    files stay in storage until a purge exists."""
+    result = await db.execute(
+        select(func.coalesce(func.sum(FileVersion.file_size_bytes), 0))
+        .join(Location, Location.id == FileVersion.location_id)
+        .where(Location.owner_user_id == owner_user_id)
+    )
+    return result.scalar_one()
+
+
 @router.post(
     "/locations/{slug}/upload",
     response_model=FileVersionUploadResponse,
@@ -93,6 +117,7 @@ async def upload_file(
     admin: AdminUser = Depends(get_current_admin),
     context: OwnerContext = Depends(require_permission("submit")),
 ):
+    _check_submission_rate(admin)
     settings = get_settings()
 
     # 1. Find the location
@@ -131,6 +156,17 @@ async def upload_file(
             status_code=400,
             detail=f"File too large. Maximum size is {settings.max_upload_size_mb}MB.",
         )
+
+    # ponytail: two uploads at the same moment can both pass and overshoot by
+    # one file. Lock the owner's row here if that ever matters.
+    if context.owner_user_id is not None:
+        used = await _personal_storage_bytes(db, context.owner_user_id)
+        if used + file_size > settings.personal_storage_limit_bytes:
+            raise api_error(
+                413, "storage_limit_reached",
+                f"This file would take you past your "
+                f"{settings.personal_storage_limit_mb} MB of storage.",
+            )
 
     # 4. Upload to S3
     s3_key = file_service.generate_s3_key(slug, filename)
@@ -192,6 +228,7 @@ async def create_link(
     context: OwnerContext = Depends(require_permission("submit")),
     web_risk: WebRiskClient = Depends(get_web_risk_client),
 ):
+    _check_submission_rate(admin)
     location = await get_location(db, slug=slug, **context.owner)
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found")

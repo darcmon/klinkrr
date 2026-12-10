@@ -21,6 +21,10 @@ const error = new URLSearchParams(window.location.search).get('error');
       An account with this email already exists. Sign in with the provider you
       used before.
     </p>
+    <p v-else-if="error === 'unverified_email'" class="login-error" role="alert">
+      We couldn't confirm this email address belongs to you, so we can't create
+      an account with it. Try signing in with a different account.
+    </p>
     <p v-else-if="error === 'provider'" class="login-error" role="alert">
       Sign-in failed. Please try again.
     </p>

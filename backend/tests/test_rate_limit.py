@@ -1,7 +1,12 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
 
 from backend.rate_limit import RateLimiter
-from backend.routers import oauth
+from backend.routers import oauth, upload
 
 
 def test_allows_up_to_the_limit_per_key_then_recovers_after_the_window():
@@ -24,3 +29,14 @@ def test_sign_in_redirects_once_the_ip_is_over_the_limit(monkeypatch):
     assert oauth._rate_limited(request) is None
     refused = oauth._rate_limited(request)
     assert refused.headers["location"].endswith("/login?error=rate_limited")
+
+
+def test_submissions_are_limited_per_account(monkeypatch):
+    monkeypatch.setattr(upload, "submission_limiter", RateLimiter(limit=1, window=60))
+    sam, alex = SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())
+
+    upload._check_submission_rate(sam)
+    upload._check_submission_rate(alex)  # someone else isn't affected
+    with pytest.raises(HTTPException) as error:
+        upload._check_submission_rate(sam)
+    assert error.value.status_code == 429

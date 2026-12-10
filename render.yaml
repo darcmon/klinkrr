@@ -58,6 +58,8 @@ services:
         sync: false
       - key: GOOGLE_SELF_SERVE_ENABLED
         value: "false"
+      - key: MICROSOFT_SELF_SERVE_ENABLED
+        value: "false"
 
       - key: WEB_RISK_API_KEY
         sync: false

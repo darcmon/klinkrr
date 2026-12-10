@@ -47,6 +47,7 @@ INFO = {"sub": "s", "email": "A@example.com"}
     [
         ({"sub": "s"}, None, "missing_claims", "provider", None),
         (INFO, oauth.LinkRequired, "link_required", "link_required", "a@example.com"),
+        (INFO, oauth.UnverifiedEmail, "unverified_email", "unverified_email", "a@example.com"),
         (INFO, None, "unauthorized", "unauthorized", "a@example.com"),
     ],
 )

@@ -5,7 +5,8 @@ export const ALLOWED_FILE_TYPES: Record<string, string> = {
   'image/png': 'PNG',
   'image/jpeg': 'JPEG',
 };
-export const MAX_FILE_MB = 50;
+// Keep in step with max_upload_size_mb in backend/config.py.
+export const MAX_FILE_MB = 30;
 
 /** Why a file can't be submitted, or null if it can. */
 export function fileProblem(file: File): string | null {

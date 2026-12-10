@@ -6,7 +6,7 @@ from authlib.integrations.starlette_client import OAuth
 from authlib.common.errors import AuthlibBaseError
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import get_settings
@@ -71,6 +71,10 @@ class LinkRequired(Exception):
     """The email belongs to an account this sign-in isn't allowed to attach to."""
 
 
+class UnverifiedEmail(Exception):
+    """Sign-up is open, but the provider doesn't vouch for this email address."""
+
+
 def provider_verified_email(provider: str, info: dict) -> bool:
     """Whether the provider vouches that this person owns `info["email"]`.
 
@@ -92,7 +96,8 @@ def provider_verified_email(provider: str, info: dict) -> bool:
 
 
 async def _find_or_onboard(
-    provider: str, sub: str, email: str, email_verified: bool, db: AsyncSession
+    provider: str, sub: str, email: str, email_verified: bool, db: AsyncSession,
+    name: str | None = None,
 ) -> AdminUser | None:
     """
     Shared identity resolution, per-provider onboarding policy.
@@ -103,9 +108,8 @@ async def _find_or_onboard(
        people added by email). Anything else raises LinkRequired rather than
        attaching. ponytail: a second provider on a used account isn't
        supported; add Settings linking if people need it.
-    3. Unknown user — policy decides:
-         microsoft: reject (whitelist; org-managed staff are pre-registered)
-         google:    reject FOR NOW (flip to auto-create when multi-tenancy lands)
+    3. Unknown user: create the account when this provider's self-serve switch
+       is on and the email is provider-verified. Otherwise refuse.
     """
     sub_field = SUB_FIELD[provider]
 
@@ -146,14 +150,41 @@ async def _find_or_onboard(
         )
         return user
 
-    # 3. Unknown user — the ONLY place the providers differ
-    if provider == "google" and settings.google_self_serve_enabled:
-        # Future: create Organization, then AdminUser inside it.
-        # Deliberately not implemented until multi-tenancy exists —
-        # auto-creating users today would expose all existing data to strangers.
-        pass
+    # 3. Unknown user: sign-up, if this provider's switch is on
+    self_serve = {
+        "google": settings.google_self_serve_enabled,
+        "microsoft": settings.microsoft_self_serve_enabled,
+    }
+    if not self_serve[provider]:
+        return None
+    if not email_verified:
+        raise UnverifiedEmail
 
-    return None
+    # A deactivated account with this sub or email stays refused; never make a second one.
+    existing = await db.execute(
+        select(AdminUser.id).where(
+            or_(getattr(AdminUser, sub_field) == sub, AdminUser.email == email)
+        )
+    )
+    if existing.first() is not None:
+        return None
+
+    # ponytail: two first sign-ins at the same moment hit the unique constraint
+    # and one gets a 500; catch IntegrityError and retry the lookup if seen.
+    user = AdminUser(
+        email=email,
+        display_name=name or email.split("@", 1)[0],
+        is_active=True,
+        **{sub_field: sub},
+    )
+    db.add(user)
+    await db.flush()
+    await audit_service.log(
+        db, action="account_created", entity_type="admin_user",
+        entity_id=user.id, actor=user.email, actor_id=user.id,
+        details={"provider": provider},
+    )
+    return user
 
 
 # Why a sign-in was refused → the `?error=` the login page explains.
@@ -161,6 +192,7 @@ LOGIN_ERRORS = {
     "missing_claims": "provider",
     "provider_error": "provider",
     "link_required": "link_required",
+    "unverified_email": "unverified_email",
     "unauthorized": "unauthorized",
 }
 
@@ -214,10 +246,15 @@ async def _handle_callback(provider: str, request: Request, db: AsyncSession):
             email=info["email"].lower(),
             email_verified=provider_verified_email(provider, info),
             db=db,
+            name=info.get("name"),
         )
     except LinkRequired:
         return await _sign_in_failed(
             db, request, provider, "link_required", info["email"].lower()
+        )
+    except UnverifiedEmail:
+        return await _sign_in_failed(
+            db, request, provider, "unverified_email", info["email"].lower()
         )
 
     if not user:

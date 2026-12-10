@@ -73,7 +73,9 @@ http://localhost:8000/admin/auth/google/callback
 
 Then set `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` and restart the backend.
 
-Only people already added as members can sign in (**Settings → Members**). Their first sign-in claims the account when the provider has verified the email: Google always does; Microsoft work or school accounts need the `xms_edov` optional claim turned on in the app registration's token configuration, and personal accounts must use an outlook.com, hotmail.com, live.com or msn.com address.
+Sign-up is off by default: only people already added as members can sign in (**Settings → Members**). Their first sign-in claims the account when the provider has verified the email: Google always does; Microsoft work or school accounts need the `xms_edov` optional claim turned on in the app registration's token configuration, and personal accounts must use an outlook.com, hotmail.com, live.com or msn.com address.
+
+`GOOGLE_SELF_SERVE_ENABLED` and `MICROSOFT_SELF_SERVE_ENABLED` open sign-up per provider: a new person with a provider-verified email gets an account with no memberships and publishes as themselves. Set either back to `false` to close sign-up again; existing accounts keep working.
 
 ## Optional
 
@@ -117,3 +119,12 @@ Treat everything in the local database and MinIO as disposable. `docker compose 
 
 - `preDeployCommand` runs `alembic upgrade head` while the previous version is still serving. A migration that drops a column breaks the running version until the new one starts, so drop columns one deploy after the code stops using them.
 - Removing a `sync: false` key from `render.yaml` doesn't delete the value already set on Render. Delete it in the dashboard too.
+
+### Shutting down an account
+
+```bash
+python -m backend.scripts.deactivate_user someone@example.com
+python -m backend.scripts.deactivate_user someone@example.com --reactivate
+```
+
+Run it from the API service's shell on Render. The account is refused on its next request and its `/@username/` links stop within seconds. Nothing is deleted, and the change is audited.

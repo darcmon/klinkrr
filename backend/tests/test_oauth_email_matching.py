@@ -85,3 +85,33 @@ def test_microsoft_msa_third_party_domain_and_entra_without_edov_are_not_verifie
         "microsoft",
         {"tid": "11111111-1111-1111-1111-111111111111", "email": "user@outlook.com"},
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("taken", "created"), [(None, True), ((uuid4(),), False)])
+async def test_self_serve_creates_an_account_unless_one_already_exists(taken, created, monkeypatch):
+    monkeypatch.setattr(oauth.settings, "google_self_serve_enabled", True)
+    db = MagicMock(spec=AsyncSession)
+    no_match = MagicMock(scalar_one_or_none=MagicMock(return_value=None))
+    db.execute.side_effect = [no_match, no_match, MagicMock(first=MagicMock(return_value=taken))]
+    log = AsyncMock()
+    monkeypatch.setattr(oauth.audit_service, "log", log)
+
+    user = await oauth._find_or_onboard("google", "sub-1", "new@example.com", True, db, "New Person")
+
+    assert (user is not None) == created
+    if created:
+        assert (user.email, user.google_sub, user.display_name) == ("new@example.com", "sub-1", "New Person")
+        assert log.await_args.kwargs["action"] == "account_created"
+
+
+@pytest.mark.asyncio
+async def test_self_serve_refuses_an_unverified_email(monkeypatch):
+    monkeypatch.setattr(oauth.settings, "google_self_serve_enabled", True)
+    db = MagicMock(spec=AsyncSession)
+    no_match = MagicMock(scalar_one_or_none=MagicMock(return_value=None))
+    db.execute.side_effect = [no_match, no_match]
+
+    with pytest.raises(oauth.UnverifiedEmail):
+        await oauth._find_or_onboard("google", "sub-1", "new@example.com", False, db)
+    db.add.assert_not_called()
